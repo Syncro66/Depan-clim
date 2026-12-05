@@ -1,4 +1,5 @@
 import { ALL, BL, BRANDS, MOD, codesFor, rangesFor, tablesFor } from "../src/data.ts";
+import { suggestionsFor } from "../src/suggest.ts";
 
 function fail(msg: string): never {
   console.error(msg);
@@ -81,6 +82,16 @@ if (!er1.some((e) => e.c === "ER 1" && e.m.toLowerCase().includes("pressostat"))
 if (ALL.some((e) => e.v) || MOD.some((m) => m[9])) fail("une fiche porte encore un statut incertain");
 const blob = JSON.stringify(ALL) + JSON.stringify(MOD);
 if (/à vérifier/i.test(blob)) fail("la mention à vérifier est encore dans les fiches");
+const da = suggestionsFor("DA").filter((item) => item.kind === "brand");
+if (!da.length || da[0].label !== "Daikin") fail("DA doit proposer Daikin en premier");
+const hei = suggestionsFor("hei");
+if (!hei.some((item) => item.kind === "brand" && item.label === "Haier")) fail("hei doit proposer Haier");
+if (!hei.some((item) => item.kind === "brand" && item.label === "Heiwa")) fail("hei doit proposer Heiwa");
+if (hei.findIndex((item) => item.kind !== "brand") >= 0 && hei.findIndex((item) => item.kind !== "brand") < hei.filter((item) => item.kind === "brand").length) {
+  fail("les marques doivent précéder les autres suggestions");
+}
+if (!suggestionsFor("zen").some((item) => item.kind === "range" && item.label === "Zen 3")) fail("zen doit proposer la gamme Zen 3");
+if (!suggestionsFor("U4").some((item) => item.kind === "code" && item.label.toUpperCase().includes("U4"))) fail("U4 doit proposer un code");
 
 console.log(JSON.stringify({
   fiches: ALL.length,

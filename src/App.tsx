@@ -23,13 +23,14 @@ import {
   type M,
 } from "./data";
 import { loadFavs, loadHistory, loadTheme, pushHistory, saveTheme, toggleFav, type Fav, type ThemeName } from "./prefs";
+import { suggestionsFor, type Suggestion } from "./suggest";
 import ToolsPanel from "./ToolsPanel";
 import { BulletList, Chip, Pill, Section, Status, Steps } from "./ui";
 
 export const UPDATED = "18 novembre 2026";
 
 const HELP = [
-  "Taper un code (U4, E1, P5…), un mot-clé (sonde, condensats, 12 clignotements) ou un nom de gamme / une référence (Zen 3, HMIS3, FBA, PEAD) : les gammes puis les codes correspondants s'affichent.",
+  "Taper un code (U4, E1, P5…), un mot-clé (sonde, condensats, 12 clignotements) ou un nom de gamme / une référence (Zen 3, HMIS3, FBA, PEAD) : des suggestions s'affichent sous le champ, puis les gammes et les codes correspondants.",
   "Chips : marque, catégorie de panne, type d'unité (murale, gainable, cassette, console, plafonnier, multi, PAC air/eau, ballon thermodynamique monobloc ou bi-bloc). Les chips défilent à l'horizontale. « Anciennes gammes » = gammes hors catalogue 2025-2026.",
   "Le type d'unité limite aussi les codes aux tables des gammes de ce type.",
   "Toucher une fiche pour les causes et vérifications. Sur une gamme, « Ouvrir la table de codes » n'affiche que les codes de cette table.",
@@ -140,6 +141,39 @@ export default function App() {
   const [history, setHistory] = useState<string[]>(() => loadHistory());
   const [favs, setFavs] = useState<Fav[]>(() => loadFavs());
   const [copied, setCopied] = useState("");
+  const [suggestOn, setSuggestOn] = useState(false);
+  const [suggestAt, setSuggestAt] = useState(0);
+  const searchBox = useRef<HTMLDivElement>(null);
+  const suggestions = useMemo(() => suggestionsFor(q), [q]);
+  const suggestionsRef = useRef(suggestions);
+  suggestionsRef.current = suggestions;
+  const suggestState = useRef({ on: false, at: 0 });
+  suggestState.current = { on: suggestOn, at: suggestAt };
+  const suggestId = suggestions[suggestAt]?.id ?? "";
+
+  useEffect(() => {
+    const close = (event: PointerEvent) => {
+      if (!searchBox.current?.contains(event.target as Node)) setSuggestOn(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, []);
+
+  const applySuggestion = (item: Suggestion) => {
+    setSuggestOn(false);
+    setSuggestAt(0);
+    setLim(40);
+    setMlim(4);
+    setCat("all");
+    setMt("all");
+    setOpen("");
+    setMo("");
+    setBrand(item.brand);
+    setSer(item.series);
+    setQ(item.query);
+    if (item.kind === "brand") setHistory(pushHistory(item.label));
+    else setHistory(pushHistory(item.query));
+  };
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -199,24 +233,72 @@ export default function App() {
 
       <div id="rech">
         <label className="search-label" htmlFor="q">Code, gamme ou référence</label>
-        <div className="search">
+        <div className="search" ref={searchBox}>
+          <div className="search-field">
           <input
             id="q"
             type="search"
+            role="combobox"
             enterKeyHint="search"
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
             placeholder="ex. U4, E1, Zen 3, FBA, PEAD"
+            aria-autocomplete="list"
+            aria-expanded={suggestOn && suggestions.length > 0}
+            aria-controls="suggestions"
+            aria-activedescendant={suggestOn && suggestId ? "sug-" + suggestId : undefined}
             value={q}
-            onChange={(e) => { setQ(e.target.value); setLim(40); setMlim(4); }}
-            onKeyDown={(e) => { if (e.key === "Enter") setHistory(pushHistory(q)); }}
+            onChange={(e) => { setQ(e.target.value); setLim(40); setMlim(4); setSuggestOn(true); setSuggestAt(0); }}
+            onFocus={() => { if (q.trim()) setSuggestOn(true); }}
+            onKeyDown={(e) => {
+              const items = suggestionsRef.current;
+              if (e.key === "ArrowDown" && items.length) {
+                e.preventDefault();
+                setSuggestOn(true);
+                setSuggestAt((index) => Math.min(items.length - 1, index + 1));
+              } else if (e.key === "ArrowUp" && items.length) {
+                e.preventDefault();
+                setSuggestOn(true);
+                setSuggestAt((index) => Math.max(0, index - 1));
+              } else if (e.key === "Escape") {
+                setSuggestOn(false);
+              } else if (e.key === "Enter") {
+                const state = suggestState.current;
+                const current = items[state.at];
+                if (state.on && current) {
+                  e.preventDefault();
+                  applySuggestion(current);
+                } else setHistory(pushHistory(q));
+              }
+            }}
           />
           {q ? (
-            <button type="button" className="clear" aria-label="Effacer la recherche" onClick={() => { setQ(""); setLim(40); setMlim(4); }}>
+            <button type="button" className="clear" aria-label="Effacer la recherche" onClick={() => { setQ(""); setLim(40); setMlim(4); setSuggestOn(false); }}>
               ×
             </button>
+          ) : null}
+          </div>
+          {suggestOn && suggestions.length ? (
+            <ul className="suggest" id="suggestions" role="listbox" aria-label="Suggestions">
+              {suggestions.map((item, index) => (
+                <li key={item.id} role="presentation">
+                  <button
+                    type="button"
+                    role="option"
+                    id={"sug-" + item.id}
+                    aria-selected={index === suggestAt}
+                    className={index === suggestAt ? "suggest-item on" : "suggest-item"}
+                    onMouseEnter={() => setSuggestAt(index)}
+                    onClick={() => applySuggestion(item)}
+                  >
+                    <span className="suggest-label">{item.label}</span>
+                    <span className="suggest-hint">{item.hint}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           ) : null}
         </div>
         {history.length || favs.length ? (

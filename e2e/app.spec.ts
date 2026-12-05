@@ -73,6 +73,40 @@ test("recherche par code, mot-clé, modèle, accents et résultat vide", async (
   expect(errorsOf(page)).toEqual([]);
 });
 
+test("suggestions : Daikin, Haier au doigt, et Entrée au clavier", async ({ page }) => {
+  await openApp(page);
+  const box = page.locator("#q");
+  await box.fill("da");
+  const list = page.getByRole("listbox", { name: "Suggestions" });
+  await expect(list.getByRole("option", { name: /Daikin/ }).first()).toBeVisible();
+  await list.getByRole("option", { name: /^Daikin Marque$/ }).click();
+  await expect(list).toHaveCount(0);
+  await expect(row(page, "Marque").getByRole("button", { name: "Daikin", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#codes article").first()).toContainText("Daikin");
+
+  await page.locator("#q").fill("hei");
+  const haier = page.getByRole("option", { name: /Haier/ });
+  await expect(haier.first()).toBeVisible();
+  const boxSize = await haier.first().boundingBox();
+  expect(boxSize?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await haier.first().click();
+  await expect(row(page, "Marque").getByRole("button", { name: "Haier", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  await page.locator("#q").click();
+  await page.keyboard.type("to");
+  await expect(page.locator(".suggest-item.on").first()).toContainText("Toshiba");
+  await page.keyboard.press("Enter");
+  await expect(row(page, "Marque").getByRole("button", { name: "Toshiba", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#q").fill("ze");
+  await expect(page.getByRole("listbox", { name: "Suggestions" })).toBeVisible();
+  await page.locator("#q").press("Escape");
+  await expect(page.getByRole("listbox", { name: "Suggestions" })).toHaveCount(0);
+  await page.locator("#q").fill("ze");
+  await page.locator("body").click({ position: { x: 4, y: 4 } });
+  await expect(page.getByRole("listbox", { name: "Suggestions" })).toHaveCount(0);
+  expect(errorsOf(page)).toEqual([]);
+});
+
 test("chips marque, catégorie, type, combinaisons et réinitialisation", async ({ page }) => {
   await openApp(page);
   for (const brand of BRANDS) {
@@ -222,7 +256,7 @@ test("manifeste, hors ligne et remplacement du cache", async ({ page, context })
   expect(worker.status()).toBe(200);
   const workerText = await worker.text();
   expect(workerText).toContain("skipWaiting");
-  expect(workerText).toContain("depan-clim-v8");
+  expect(workerText).toContain("depan-clim-v9");
 
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.evaluate(async () => {
@@ -233,7 +267,7 @@ test("manifeste, hors ligne et remplacement du cache", async ({ page, context })
   await page.locator("#q").waitFor();
   await page.waitForFunction(async () => {
     const keys = await caches.keys();
-    return keys.some((key) => key.startsWith("depan-clim-v8")) && !keys.some((key) => key.startsWith("workbox-"));
+    return keys.some((key) => key.startsWith("depan-clim-v9")) && !keys.some((key) => key.startsWith("workbox-"));
   });
 
   await context.setOffline(true);
